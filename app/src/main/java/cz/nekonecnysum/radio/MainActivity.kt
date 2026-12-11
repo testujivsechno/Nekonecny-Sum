@@ -1,5 +1,6 @@
 package cz.nekonecnysum.radio
 
+import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,32 +20,116 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 
 private val Ink = Color(0xFF0F0F12)
 private val Panel = Color(0xFF161622)
 private val Yellow = Color(0xFFF9D831)
 private val SoftWhite = Color(0xFFE4E4E7)
 
-private data class Station(val name: String, val subtitle: String)
-private val stations = listOf(
-    Station("Nekonečný Šum", "Hlavní rádio"),
-    Station("Dance Hits", "Energie na maximum"),
-    Station("Pop Hits", "To nejlepší z popu"),
-    Station("České hity", "Domácí hudební výběr")
-)
-
 class MainActivity : ComponentActivity() {
+    private var mediaController by mutableStateOf<MediaController?>(null)
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { RadioApp() }
+        setContent { RadioApp(mediaController) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val token = SessionToken(this, ComponentName(this, RadioPlaybackService::class.java))
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                if (!isFinishing && !isDestroyed) {
+                    runCatching { future.get() }.onSuccess { mediaController = it }
+                }
+            },
+            ContextCompat.getMainExecutor(this)
+        )
+    }
+
+    override fun onStop() {
+        mediaController = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        super.onStop()
     }
 }
 
 @Composable
-private fun RadioApp() {
-    var selectedStation by remember { mutableStateOf(stations.first()) }
+private fun RadioApp(controller: MediaController?) {
+    var selectedStation by remember { mutableStateOf(RadioCatalog.stations.first()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
+    var playerStatus by remember { mutableStateOf("Připraveno k přehrávání") }
+    var usedFallback by remember { mutableStateOf(false) }
+
+    fun startStation(station: RadioStation, quality: StreamQuality = StreamQuality.HQ) {
+        val player = controller
+        if (player == null) {
+            playerStatus = "Připojuji přehrávač…"
+            return
+        }
+        selectedStation = station
+        usedFallback = quality == StreamQuality.SQ
+        playerStatus = if (quality == StreamQuality.HQ) "Spouštím vysílání · HQ" else "Spouštím vysílání · SQ"
+        player.setMediaItem(station.toMediaItem(quality))
+        player.prepare()
+        player.play()
+    }
+
+    fun togglePlayback() {
+        val player = controller
+        if (player == null) {
+            playerStatus = "Přehrávač se právě připojuje"
+        } else if (player.isPlaying) {
+            player.pause()
+        } else if (player.currentMediaItem != null) {
+            player.play()
+        } else {
+            startStation(selectedStation)
+        }
+    }
+
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) {
+                    playerStatus = if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
+                } else if (controller?.playbackState == Player.STATE_READY) {
+                    playerStatus = "Přehrávání pozastaveno"
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_BUFFERING) playerStatus = "Načítám vysílání…"
+                if (playbackState == Player.STATE_READY && controller?.isPlaying != true) {
+                    playerStatus = "Připraveno"
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!usedFallback) {
+                    playerStatus = "HQ není dostupné, zkouším SQ…"
+                    startStation(selectedStation, StreamQuality.SQ)
+                } else {
+                    isPlaying = false
+                    playerStatus = "Stream se nepodařilo načíst"
+                }
+            }
+        }
+        controller?.addListener(listener)
+        onDispose { controller?.removeListener(listener) }
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -60,7 +145,7 @@ private fun RadioApp() {
             containerColor = Ink,
             bottomBar = {
                 Column {
-                    MiniPlayer(selectedStation, isPlaying) { isPlaying = !isPlaying }
+                    MiniPlayer(selectedStation.name, playerStatus, isPlaying, ::togglePlayback)
                     NavigationBar(containerColor = Panel, contentColor = SoftWhite) {
                         val tabs = listOf(
                             Icons.Default.Home to "Domů",
@@ -112,8 +197,7 @@ private fun RadioApp() {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Právě pro tebe", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("Nech se unést
-hudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Nech se unést\nhudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
                 item {
@@ -138,31 +222,30 @@ hudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBol
                             Spacer(Modifier.width(14.dp))
                             Column {
                                 Text(selectedStation.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text(selectedStation.subtitle, color = SoftWhite.copy(alpha = .65f), fontSize = 13.sp)
+                                Text(selectedStation.description, color = SoftWhite.copy(alpha = .65f), fontSize = 13.sp)
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Nekonečný výběr hudby", color = SoftWhite.copy(alpha = .6f), fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
+                            Text(playerStatus, color = SoftWhite.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
                             FilledIconButton(
-                                onClick = { isPlaying = !isPlaying },
+                                onClick = ::togglePlayback,
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Yellow, contentColor = Ink),
                                 modifier = Modifier.size(58.dp)
                             ) {
                                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "Pozastavit" else "Přehrát", modifier = Modifier.size(32.dp))
                             }
                         }
-                        Text("Přehrávání bude aktivováno po ověření streamovací adresy.", color = SoftWhite.copy(alpha = .48f), fontSize = 11.sp)
+                        Text("Přednostně HQ · při chybě automatický pokus o SQ", color = SoftWhite.copy(alpha = .48f), fontSize = 11.sp)
                     }
                 }
                 item { SectionTitle("Vyber si rádio", "VŠECHNY STANICE") }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        stations.forEach { station ->
+                        RadioCatalog.stations.forEach { station ->
                             Row(
                                 modifier = Modifier.fillMaxWidth()
-                                    .background(if (station == selectedStation) Yellow.copy(alpha = .12f) else Panel, RoundedCornerShape(16.dp))
-                                    .clickable { selectedStation = station; isPlaying = false }
+                                    .background(if (station.id == selectedStation.id) Yellow.copy(alpha = .12f) else Panel, RoundedCornerShape(16.dp))
+                                    .clickable { startStation(station) }
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -170,9 +253,9 @@ hudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBol
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(station.name, fontWeight = FontWeight.SemiBold)
-                                    Text(station.subtitle, color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+                                    Text(station.description, color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
                                 }
-                                if (station == selectedStation) Icon(Icons.Default.CheckCircle, contentDescription = "Vybráno", tint = Yellow)
+                                if (station.id == selectedStation.id) Icon(Icons.Default.CheckCircle, contentDescription = "Vybráno", tint = Yellow)
                                 else Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SoftWhite.copy(alpha = .5f))
                             }
                         }
@@ -232,7 +315,7 @@ private fun SectionTitle(title: String, action: String) {
 }
 
 @Composable
-private fun MiniPlayer(station: Station, playing: Boolean, onToggle: () -> Unit) {
+private fun MiniPlayer(name: String, status: String, playing: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -240,8 +323,8 @@ private fun MiniPlayer(station: Station, playing: Boolean, onToggle: () -> Unit)
         Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Yellow, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(station.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (playing) "Připraveno k přehrávání" else "Přehrávač je pozastaven", color = SoftWhite.copy(alpha = .55f), fontSize = 11.sp)
+            Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(status, color = SoftWhite.copy(alpha = .55f), fontSize = 11.sp, maxLines = 1)
         }
         IconButton(onClick = onToggle) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Ovládání přehrávače", tint = Yellow)
