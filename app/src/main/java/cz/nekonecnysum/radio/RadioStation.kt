@@ -2,6 +2,7 @@ package cz.nekonecnysum.radio
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import android.os.Bundle
 
 enum class StreamQuality { HQ, SQ }
 
@@ -21,6 +22,10 @@ data class RadioStation(
                     .setTitle(name)
                     .setArtist("Nekonečný Šum")
                     .setDisplayTitle(name)
+                    .setExtras(Bundle().apply {
+                        putString("station_id", id)
+                        putString("stream_quality", quality.name)
+                    })
                     .build()
             )
             .build()
