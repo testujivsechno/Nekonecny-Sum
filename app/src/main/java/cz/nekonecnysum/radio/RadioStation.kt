@@ -3,20 +3,17 @@ package cz.nekonecnysum.radio
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 
-/**
- * Stream addresses are deliberately null until verified against the station's
- * official stream source. Do not substitute website page URLs for audio URLs.
- */
+enum class StreamQuality { HQ, SQ }
+
 data class RadioStation(
     val id: String,
     val name: String,
     val description: String,
-    val streamUrl: String? = null
+    val hqUrl: String,
+    val sqUrl: String
 ) {
-    fun toMediaItem(): MediaItem? {
-        val url = streamUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-            ?: return null
-
+    fun toMediaItem(quality: StreamQuality = StreamQuality.HQ): MediaItem {
+        val url = if (quality == StreamQuality.HQ) hqUrl else sqUrl
         return MediaItem.Builder()
             .setUri(url)
             .setMediaMetadata(
@@ -32,10 +29,26 @@ data class RadioStation(
 
 object RadioCatalog {
     val stations = listOf(
-        RadioStation("main", "Nekonečný Šum", "Hlavní rádio"),
-        RadioStation("dance", "Dance Hits", "Energie na maximum"),
-        RadioStation("pop", "Pop Hits", "To nejlepší z popu"),
-        RadioStation("czech", "České hity", "Domácí hudební výběr")
+        RadioStation(
+            "main", "Nekonečný Šum", "Hlavní rádio",
+            "https://evcast.mediacp.eu:1935/stream",
+            "https://evcast.mediacp.eu:1925/stream"
+        ),
+        RadioStation(
+            "dance", "Dance Hits", "Energie na maximum",
+            "https://evcast.mediacp.eu:1945/stream",
+            "https://evcast.mediacp.eu:1895/stream"
+        ),
+        RadioStation(
+            "pop", "Pop Hits", "To nejlepší z popu",
+            "https://evcast.mediacp.eu:1735/stream",
+            "https://evcast.mediacp.eu:1155/stream"
+        ),
+        RadioStation(
+            "czech", "České hity", "Domácí hudební výběr",
+            "https://evcast.mediacp.eu:1455/stream",
+            "https://evcast.mediacp.eu:1145/stream"
+        )
     )
 
     fun find(id: String): RadioStation? = stations.firstOrNull { it.id == id }
