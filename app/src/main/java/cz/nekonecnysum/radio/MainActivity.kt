@@ -349,8 +349,8 @@ private fun HomeScreen(
                 ActionTile(Icons.Default.HowToVote, "Anketa posluchačů", "Hlasování zatím není připojeno", { onInfo("Anketa", "Anketa zatím nemá připojený datový zdroj. Tuto funkci doplníme, až bude k dispozici hlasovací systém.") })
                 ActionTile(Icons.Default.EmojiEvents, "Hitparáda", "Žebříček oblíbených skladeb", { onInfo("Hitparáda", "Hitparáda zatím nemá připojený zdroj výsledků. Nechceme zobrazovat vymyšlené pořadí skladeb.") })
                 ActionTile(Icons.Default.History, "Co právě hrálo?", "Historie naposledy rozpoznaných skladeb", {
-                    val historyText = if (trackHistory.isEmpty()) "Zatím nebyly zachyceny žádné názvy skladeb. Historie se začne plnit, jakmile rádio pošle hudební metadata." else trackHistory.joinToString("\\n") { "• $it" }
-                    showInfo("Historie skladeb", historyText)
+                    val historyText = if (trackHistory.isEmpty()) "Zatím nebyly zachyceny žádné názvy skladeb. Historie se začne plnit, jakmile rádio pošle hudební metadata." else trackHistory.joinToString("\n") { "• $it" }
+                    onInfo("Historie skladeb", historyText)
                 })
             }
         }
