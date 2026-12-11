@@ -180,7 +180,12 @@ private fun RadioApp(controller: MediaController?) {
                     notificationsEnabled = notificationsEnabled,
                     highQualityPreferred = highQualityPreferred,
                     onNotifications = { notificationsEnabled = it },
-                    onQuality = { highQualityPreferred = it },
+                    onQuality = {
+                        highQualityPreferred = it
+                        if (controller?.currentMediaItem != null) {
+                            startStation(selectedStation, if (it) StreamQuality.HQ else StreamQuality.SQ)
+                        }
+                    },
                     onInfo = ::showInfo
                 )
             }
