@@ -167,6 +167,7 @@ private fun RadioApp(controller: MediaController?) {
                     selectedStation, playerStatus, isPlaying, ::togglePlayback,
                     onOpenRadios = { selectedTab = 1 },
                     onOpenProgram = { selectedTab = 2 },
+                    onSelectStation = { startStation(it) },
                     onInfo = ::showInfo
                 )
                 1 -> RadioScreen(
@@ -211,6 +212,7 @@ private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
 private fun HomeScreen(
     station: RadioStation, status: String, playing: Boolean, onToggle: () -> Unit,
     onOpenRadios: () -> Unit, onOpenProgram: () -> Unit,
+    onSelectStation: (RadioStation) -> Unit,
     onInfo: (String, String) -> Unit
 ) {
     LazyColumn(
@@ -261,9 +263,19 @@ private fun HomeScreen(
                 }
             }
         }
-        item { SectionTitle("Objev další stanice", "VYBER SI") }
+        item { SectionTitle("Rychlé spuštění", "VYBER STANICI") }
         item {
-            ActionTile(Icons.Default.Radio, "Všechna rádia", "Čtyři stanice na jednom místě", onOpenRadios)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RadioCatalog.stations.forEach { quickStation ->
+                    ActionTile(
+                        icon = Icons.Default.Radio,
+                        title = quickStation.name,
+                        subtitle = if (quickStation.id == station.id) "Vybraná stanice · klepnutím spustíš" else quickStation.description,
+                        onClick = { onSelectStation(quickStation) }
+                    )
+                }
+                ActionTile(Icons.Default.List, "Všechna rádia", "Zobrazit přehled stanic a nastavení kvality", onOpenRadios)
+            }
         }
         item { SectionTitle("Co se děje v rádiu", "NEKONEČNÝ ŠUM") }
         item {
