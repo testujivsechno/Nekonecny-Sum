@@ -73,6 +73,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var selectedStation by remember { mutableStateOf(RadioCatalog.stations.first()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
+    var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
     var playerStatus by remember { mutableStateOf("Připraveno k přehrávání") }
     var usedFallback by remember { mutableStateOf(false) }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
@@ -113,6 +114,10 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
 
     DisposableEffect(controller) {
         val listener = object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                val title = mediaMetadata.title?.toString()?.trim().orEmpty()
+                currentTrackTitle = title.ifBlank { "Živý přenos" }
+            }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) playerStatus = if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
@@ -146,6 +151,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             val quality = item?.mediaMetadata?.extras?.getString("stream_quality")
             usedFallback = quality == StreamQuality.SQ.name
             isPlaying = player.isPlaying
+            val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
+            currentTrackTitle = metadataTitle.ifBlank { "Živý přenos" }
             playerStatus = when {
                 player.playbackState == Player.STATE_BUFFERING -> "Načítám vysílání…"
                 player.playbackState == Player.STATE_READY && player.isPlaying -> if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
@@ -168,7 +175,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             containerColor = Ink,
             bottomBar = {
                 Column {
-                    MiniPlayer(selectedStation.name, playerStatus, isPlaying, ::togglePlayback)
+                    MiniPlayer(selectedStation.name, currentTrackTitle, playerStatus, isPlaying, ::togglePlayback)
                     NavigationBar(containerColor = Panel, contentColor = SoftWhite) {
                         val tabs = listOf(
                             Icons.Default.Home to "Domů",
@@ -196,7 +203,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             Box(Modifier.fillMaxSize().padding(padding)) {
             when (selectedTab) {
                 0 -> HomeScreen(
-                    selectedStation, playerStatus, isPlaying, ::togglePlayback,
+                    selectedStation, currentTrackTitle, playerStatus, isPlaying, ::togglePlayback,
                     onOpenRadios = { selectedTab = 1 },
                     onOpenProgram = { selectedTab = 2 },
                     onSelectStation = { startStation(it) },
@@ -246,7 +253,7 @@ private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun HomeScreen(
-    station: RadioStation, status: String, playing: Boolean, onToggle: () -> Unit,
+    station: RadioStation, trackTitle: String, status: String, playing: Boolean, onToggle: () -> Unit,
     onOpenRadios: () -> Unit, onOpenProgram: () -> Unit,
     onSelectStation: (RadioStation) -> Unit,
     onInfo: (String, String) -> Unit
@@ -288,6 +295,7 @@ private fun HomeScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(station.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text(trackTitle, color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                         Text(station.description, color = SoftWhite.copy(alpha = .65f), fontSize = 12.sp)
                     }
                 }
@@ -443,7 +451,7 @@ private fun SectionTitle(title: String, action: String) {
 }
 
 @Composable
-private fun MiniPlayer(name: String, status: String, playing: Boolean, onToggle: () -> Unit) {
+private fun MiniPlayer(stationName: String, trackTitle: String, status: String, playing: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -451,8 +459,8 @@ private fun MiniPlayer(name: String, status: String, playing: Boolean, onToggle:
         Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Yellow, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(status, color = SoftWhite.copy(alpha = .55f), fontSize = 11.sp, maxLines = 1)
+            Text(trackTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("$stationName · $status", color = SoftWhite.copy(alpha = .55f), fontSize = 11.sp, maxLines = 1)
         }
         IconButton(onClick = onToggle) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Ovládání přehrávače", tint = Yellow)
