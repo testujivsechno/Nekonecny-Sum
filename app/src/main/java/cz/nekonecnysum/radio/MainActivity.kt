@@ -28,7 +28,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
 private val Ink = Color(0xFF0F0F12)
-private val Panel = Color(0xFF161622)
+private val Panel = Color(0xFF191923)
 private val Yellow = Color(0xFFF9D831)
 private val SoftWhite = Color(0xFFE4E4E7)
 
@@ -46,14 +46,9 @@ class MainActivity : ComponentActivity() {
         val token = SessionToken(this, ComponentName(this, RadioPlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         controllerFuture = future
-        future.addListener(
-            {
-                if (!isFinishing && !isDestroyed) {
-                    runCatching { future.get() }.onSuccess { mediaController = it }
-                }
-            },
-            ContextCompat.getMainExecutor(this)
-        )
+        future.addListener({
+            if (!isFinishing && !isDestroyed) runCatching { future.get() }.onSuccess { mediaController = it }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     override fun onStop() {
@@ -71,8 +66,17 @@ private fun RadioApp(controller: MediaController?) {
     var isPlaying by remember { mutableStateOf(false) }
     var playerStatus by remember { mutableStateOf("Připraveno k přehrávání") }
     var usedFallback by remember { mutableStateOf(false) }
+    var dialogTitle by remember { mutableStateOf<String?>(null) }
+    var dialogMessage by remember { mutableStateOf("") }
+    var notificationsEnabled by remember { mutableStateOf(true) }
+    var highQualityPreferred by remember { mutableStateOf(true) }
 
-    fun startStation(station: RadioStation, quality: StreamQuality = StreamQuality.HQ) {
+    fun showInfo(title: String, message: String) {
+        dialogTitle = title
+        dialogMessage = message
+    }
+
+    fun startStation(station: RadioStation, quality: StreamQuality = if (highQualityPreferred) StreamQuality.HQ else StreamQuality.SQ) {
         val player = controller
         if (player == null) {
             playerStatus = "Připojuji přehrávač…"
@@ -103,20 +107,13 @@ private fun RadioApp(controller: MediaController?) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) {
-                    playerStatus = if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
-                } else if (controller?.playbackState == Player.STATE_READY) {
-                    playerStatus = "Přehrávání pozastaveno"
-                }
+                if (playing) playerStatus = if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
+                else if (controller?.playbackState == Player.STATE_READY) playerStatus = "Přehrávání pozastaveno"
             }
-
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_BUFFERING) playerStatus = "Načítám vysílání…"
-                if (playbackState == Player.STATE_READY && controller?.isPlaying != true) {
-                    playerStatus = "Připraveno"
-                }
+                if (playbackState == Player.STATE_READY && controller?.isPlaying != true) playerStatus = "Připraveno"
             }
-
             override fun onPlayerError(error: PlaybackException) {
                 if (!usedFallback) {
                     playerStatus = "HQ není dostupné, zkouším SQ…"
@@ -131,16 +128,10 @@ private fun RadioApp(controller: MediaController?) {
         onDispose { controller?.removeListener(listener) }
     }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Ink,
-            surface = Panel,
-            primary = Yellow,
-            onPrimary = Ink,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    ) {
+    MaterialTheme(colorScheme = darkColorScheme(
+        background = Ink, surface = Panel, primary = Yellow, onPrimary = Ink,
+        onBackground = Color.White, onSurface = Color.White
+    )) {
         Scaffold(
             containerColor = Ink,
             bottomBar = {
@@ -160,10 +151,8 @@ private fun RadioApp(controller: MediaController?) {
                                 icon = { Icon(item.first, contentDescription = item.second) },
                                 label = { Text(item.second, fontSize = 11.sp) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Yellow,
-                                    selectedTextColor = Yellow,
-                                    indicatorColor = Ink,
-                                    unselectedIconColor = SoftWhite,
+                                    selectedIconColor = Yellow, selectedTextColor = Yellow,
+                                    indicatorColor = Ink, unselectedIconColor = SoftWhite,
                                     unselectedTextColor = SoftWhite
                                 )
                             )
@@ -172,136 +161,223 @@ private fun RadioApp(controller: MediaController?) {
                 }
             }
         ) { padding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp)
-            ) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(42.dp).background(Yellow, RoundedCornerShape(13.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(27.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("NEKONEČNÝ ŠUM", fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                            Text("Rádio, které nekončí.", color = SoftWhite.copy(alpha = .65f), fontSize = 12.sp)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Icon(Icons.Default.NotificationsNone, contentDescription = "Upozornění", tint = SoftWhite)
+            when (selectedTab) {
+                0 -> HomeScreen(
+                    selectedStation, playerStatus, isPlaying, ::togglePlayback,
+                    onOpenRadios = { selectedTab = 1 },
+                    onOpenProgram = { selectedTab = 2 },
+                    onInfo = ::showInfo
+                )
+                1 -> RadioScreen(
+                    selectedStation, isPlaying, playerStatus,
+                    onSelect = { startStation(it) },
+                    onQuality = { highQualityPreferred = it; startStation(selectedStation, if (it) StreamQuality.HQ else StreamQuality.SQ) }
+                )
+                2 -> ProgramScreen()
+                else -> MoreScreen(
+                    notificationsEnabled = notificationsEnabled,
+                    highQualityPreferred = highQualityPreferred,
+                    onNotifications = { notificationsEnabled = it },
+                    onQuality = { highQualityPreferred = it },
+                    onInfo = ::showInfo
+                )
+            }
+        }
+    }
+
+    if (dialogTitle != null) {
+        AlertDialog(
+            onDismissRequest = { dialogTitle = null },
+            containerColor = Panel,
+            title = { Text(dialogTitle!!, color = Yellow, fontWeight = FontWeight.Bold) },
+            text = { Text(dialogMessage, color = SoftWhite) },
+            confirmButton = { TextButton(onClick = { dialogTitle = null }) { Text("Zavřít", color = Yellow) } }
+        )
+    }
+}
+
+@Composable
+private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun HomeScreen(
+    station: RadioStation, status: String, playing: Boolean, onToggle: () -> Unit,
+    onOpenRadios: () -> Unit, onOpenProgram: () -> Unit,
+    onInfo: (String, String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Yellow, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(28.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("NEKONEČNÝ ŠUM", fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                    Text("Rádio, které nekončí.", color = SoftWhite.copy(alpha = .65f), fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("PRÁVĚ PRO TEBE", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Nech se unést\nhudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ON AIR", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.Equalizer, contentDescription = null, tint = Yellow)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(70.dp).background(Yellow, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(44.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(station.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text(station.description, color = SoftWhite.copy(alpha = .65f), fontSize = 12.sp)
                     }
                 }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Právě pro tebe", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("Nech se unést\nhudbou.", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(26.dp)).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(color = Yellow.copy(alpha = .15f), shape = CircleShape) {
-                                Text("ON AIR", color = Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Icon(Icons.Default.Equalizer, contentDescription = null, tint = Yellow)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(76.dp).background(Yellow, RoundedCornerShape(18.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(48.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text(selectedStation.name, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text(selectedStation.description, color = SoftWhite.copy(alpha = .65f), fontSize = 13.sp)
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(playerStatus, color = SoftWhite.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            FilledIconButton(
-                                onClick = ::togglePlayback,
-                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Yellow, contentColor = Ink),
-                                modifier = Modifier.size(58.dp)
-                            ) {
-                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "Pozastavit" else "Přehrát", modifier = Modifier.size(32.dp))
-                            }
-                        }
-                        Text("Přednostně HQ · při chybě automatický pokus o SQ", color = SoftWhite.copy(alpha = .48f), fontSize = 11.sp)
-                    }
-                }
-                item { SectionTitle("Vyber si rádio", "VŠECHNY STANICE") }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RadioCatalog.stations.forEach { station ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .background(if (station.id == selectedStation.id) Yellow.copy(alpha = .12f) else Panel, RoundedCornerShape(16.dp))
-                                    .clickable { startStation(station) }
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Radio, contentDescription = null, tint = Yellow, modifier = Modifier.size(25.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(station.name, fontWeight = FontWeight.SemiBold)
-                                    Text(station.description, color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
-                                }
-                                if (station.id == selectedStation.id) Icon(Icons.Default.CheckCircle, contentDescription = "Vybráno", tint = Yellow)
-                                else Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SoftWhite.copy(alpha = .5f))
-                            }
-                        }
-                    }
-                }
-                item { SectionTitle("Rychlé přístupy", "PROZKOUMEJ") }
-                item {
-                    val shortcuts = listOf(
-                        Icons.Default.HowToVote to "Anketa",
-                        Icons.Default.EmojiEvents to "Hitparáda",
-                        Icons.Default.Info to "O nás",
-                        Icons.Default.CalendarMonth to "Program",
-                        Icons.Default.History to "Co šumělo",
-                        Icons.Default.Headphones to "Jak nás naladit",
-                        Icons.Default.Mail to "Kontakty",
-                        Icons.Default.PlayCircle to "Přehrávač"
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        shortcuts.chunked(2).forEach { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                pair.forEach { shortcut ->
-                                    Row(
-                                        modifier = Modifier.weight(1f).background(Panel, RoundedCornerShape(15.dp)).padding(13.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(shortcut.first, contentDescription = null, tint = Yellow, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(shortcut.second, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("CO PRÁVĚ HRAJE?", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("Hudební historie se brzy objeví tady.", fontWeight = FontWeight.SemiBold)
-                        Text("Po napojení datového zdroje zobrazíme posledních 15 skladeb.", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(status, color = SoftWhite.copy(alpha = .65f), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    FilledIconButton(onClick = onToggle, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Yellow, contentColor = Ink)) {
+                        Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Přehrát nebo pozastavit")
                     }
                 }
             }
         }
+        item { SectionTitle("Objev další stanice", "VYBER SI") }
+        item {
+            ActionTile(Icons.Default.Radio, "Všechna rádia", "Čtyři stanice na jednom místě", onOpenRadios)
+        }
+        item { SectionTitle("Co se děje v rádiu", "NEKONEČNÝ ŠUM") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionTile(Icons.Default.CalendarMonth, "Program vysílání", "Přehled pořadů a vysílacích časů", onOpenProgram)
+                ActionTile(Icons.Default.HowToVote, "Anketa posluchačů", "Hlasování zatím není připojeno", { onInfo("Anketa", "Anketa zatím nemá připojený datový zdroj. Tuto funkci doplníme, až bude k dispozici hlasovací systém.") })
+                ActionTile(Icons.Default.EmojiEvents, "Hitparáda", "Žebříček oblíbených skladeb", { onInfo("Hitparáda", "Hitparáda zatím nemá připojený zdroj výsledků. Nechceme zobrazovat vymyšlené pořadí skladeb.") })
+                ActionTile(Icons.Default.History, "Co právě hrálo?", "Hudební historie", { onInfo("Hudební historie", "Historie skladeb se zobrazí po napojení datového zdroje rádia.") })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioScreen(
+    selected: RadioStation, playing: Boolean, status: String,
+    onSelect: (RadioStation) -> Unit, onQuality: (Boolean) -> Unit
+) {
+    ScreenColumn {
+        Text("Rádia", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Vyber stanici a nalaď si svůj oblíbený zvuk.", color = SoftWhite.copy(alpha = .65f))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RadioCatalog.stations.forEach { station ->
+                Row(
+                    Modifier.fillMaxWidth().background(if (station.id == selected.id) Yellow.copy(alpha = .12f) else Panel, RoundedCornerShape(18.dp))
+                        .clickable { onSelect(station) }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Radio, contentDescription = null, tint = Yellow, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(station.name, fontWeight = FontWeight.Bold)
+                        Text(station.description, color = SoftWhite.copy(alpha = .6f), fontSize = 12.sp)
+                    }
+                    if (station.id == selected.id && playing) Icon(Icons.Default.VolumeUp, contentDescription = "Právě hraje", tint = Yellow)
+                    else if (station.id == selected.id) Icon(Icons.Default.CheckCircle, contentDescription = "Vybráno", tint = Yellow)
+                    else Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SoftWhite)
+                }
+            }
+        }
+        Text("STAV PŘEHRÁVÁNÍ", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text(status, color = SoftWhite)
+        Text("Kvalita streamu", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("HQ", color = Yellow, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text("Preferovat vysokou kvalitu", modifier = Modifier.weight(1f), fontSize = 13.sp)
+            // Default HQ/SQ selection is controlled by the parent preference.
+            var hq by remember { mutableStateOf(true) }
+            Switch(checked = hq, onCheckedChange = { hq = it; onQuality(it) })
+        }
+        Text("Při potížích s HQ se aplikace pokusí přepnout na SQ.", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun ProgramScreen() {
+    ScreenColumn {
+        Text("Program", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Co právě vysíláme a co tě čeká.", color = SoftWhite.copy(alpha = .65f))
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.CalendarMonth, tint = Yellow, contentDescription = null, modifier = Modifier.size(34.dp))
+            Text("Program připravujeme", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("V aplikaci zatím není napojený aktuální vysílací rozpis. Jakmile bude k dispozici oficiální program rádia, zobrazíme zde pořady a jejich časy.", color = SoftWhite.copy(alpha = .7f), fontSize = 13.sp)
+        }
+        Text("Nechceme zobrazovat smyšlené pořady ani časy vysílání.", color = SoftWhite.copy(alpha = .5f), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MoreScreen(
+    notificationsEnabled: Boolean, highQualityPreferred: Boolean,
+    onNotifications: (Boolean) -> Unit, onQuality: (Boolean) -> Unit,
+    onInfo: (String, String) -> Unit
+) {
+    ScreenColumn {
+        Text("Více", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Informace a nastavení aplikace.", color = SoftWhite.copy(alpha = .65f))
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Preferovat HQ stream", fontWeight = FontWeight.SemiBold)
+                    Text("Při problému se zkusí SQ", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+                }
+                Switch(checked = highQualityPreferred, onCheckedChange = onQuality)
+            }
+            Divider(color = SoftWhite.copy(alpha = .1f))
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Upozornění", fontWeight = FontWeight.SemiBold)
+                    Text("Přepínač předvolby upozornění", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+                }
+                Switch(checked = notificationsEnabled, onCheckedChange = onNotifications)
+            }
+        }
+        Text("O APLIKACI", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        ActionTile(Icons.Default.Info, "O Nekonečném Šumu", "Verze aplikace 0.2.0", { onInfo("Nekonečný Šum", "Nekonečný Šum – rádio, které nekončí.\n\nVerze aplikace 0.2.0\n\nČtyři online hudební stanice na jednom místě.") })
+        ActionTile(Icons.Default.Headphones, "Jak nás naladit", "Poslech přes internet", { onInfo("Jak nás naladit", "Vyber stanici v sekci Rádia a stiskni tlačítko Přehrát. Pro poslech je potřeba internetové připojení.") })
+        ActionTile(Icons.Default.Mail, "Kontakty", "Kontakt na provozovatele", { onInfo("Kontakty", "Kontaktní údaje zatím nejsou v aplikaci nastavené. Doplníme oficiální e-mail a web rádia.") })
+        ActionTile(Icons.Default.Policy, "Soukromí", "Informace o datech", { onInfo("Soukromí", "Aplikace potřebuje internetové připojení pro streamování rádií. Podrobné zásady ochrany osobních údajů doplníme před zveřejněním aplikace.") })
+    }
+}
+
+@Composable
+private fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Yellow, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = "Otevřít", tint = SoftWhite.copy(alpha = .5f))
     }
 }
 
@@ -317,7 +393,7 @@ private fun SectionTitle(title: String, action: String) {
 @Composable
 private fun MiniPlayer(name: String, status: String, playing: Boolean, onToggle: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Yellow, modifier = Modifier.size(26.dp))
