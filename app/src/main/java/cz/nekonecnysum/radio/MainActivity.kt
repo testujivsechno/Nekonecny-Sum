@@ -146,7 +146,11 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                 val stationId = mediaItem?.mediaMetadata?.extras?.getString("station_id")
                 stationId?.let { RadioCatalog.find(it) }?.let { selectedStation = it }
                 usedFallback = mediaItem?.mediaMetadata?.extras?.getString("stream_quality") == StreamQuality.SQ.name
-                if (controller != null) syncFromPlayer(controller!!)
+                controller?.let { player ->
+                    val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
+                    currentTrackTitle = metadataTitle.ifBlank { "Živý přenos" }
+                    isPlaying = player.isPlaying
+                }
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_BUFFERING) playerStatus = "Načítám vysílání…"
