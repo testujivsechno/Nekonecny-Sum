@@ -1,6 +1,8 @@
 package cz.nekonecnysum.radio
 
 import android.content.ComponentName
+import android.content.Intent
+import android.provider.Settings
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,7 +40,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { RadioApp(mediaController) }
+        setContent {
+            RadioApp(mediaController) {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                runCatching { startActivity(intent) }
+            }
+        }
     }
 
     override fun onStart() {
@@ -60,7 +69,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RadioApp(controller: MediaController?) {
+private fun RadioApp(controller: MediaController?, onNotificationSettings: () -> Unit) {
     var selectedStation by remember { mutableStateOf(RadioCatalog.stations.first()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -68,7 +77,6 @@ private fun RadioApp(controller: MediaController?) {
     var usedFallback by remember { mutableStateOf(false) }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogMessage by remember { mutableStateOf("") }
-    var notificationsEnabled by remember { mutableStateOf(true) }
     var highQualityPreferred by remember { mutableStateOf(true) }
 
     fun showInfo(title: String, message: String) {
@@ -177,9 +185,8 @@ private fun RadioApp(controller: MediaController?) {
                 )
                 2 -> ProgramScreen()
                 else -> MoreScreen(
-                    notificationsEnabled = notificationsEnabled,
+                    onNotificationSettings = onNotificationSettings,
                     highQualityPreferred = highQualityPreferred,
-                    onNotifications = { notificationsEnabled = it },
                     onQuality = {
                         highQualityPreferred = it
                         if (controller?.currentMediaItem != null) {
@@ -351,8 +358,8 @@ private fun ProgramScreen() {
 
 @Composable
 private fun MoreScreen(
-    notificationsEnabled: Boolean, highQualityPreferred: Boolean,
-    onNotifications: (Boolean) -> Unit, onQuality: (Boolean) -> Unit,
+    highQualityPreferred: Boolean,
+    onNotificationSettings: () -> Unit, onQuality: (Boolean) -> Unit,
     onInfo: (String, String) -> Unit
 ) {
     ScreenColumn {
@@ -367,12 +374,15 @@ private fun MoreScreen(
                 Switch(checked = highQualityPreferred, onCheckedChange = onQuality)
             }
             Divider(color = SoftWhite.copy(alpha = .1f))
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onNotificationSettings).padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Upozornění", fontWeight = FontWeight.SemiBold)
-                    Text("Přepínač předvolby upozornění", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
+                    Text("Nastavení oznámení", fontWeight = FontWeight.SemiBold)
+                    Text("Otevřít systémové nastavení Androidu", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
                 }
-                Switch(checked = notificationsEnabled, onCheckedChange = onNotifications)
+                Icon(Icons.Default.ChevronRight, contentDescription = "Otevřít nastavení oznámení", tint = Yellow)
             }
         }
         Text("O APLIKACI", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
