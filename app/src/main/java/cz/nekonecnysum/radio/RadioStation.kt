@@ -19,9 +19,7 @@ data class RadioStation(
             .setUri(url)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(name)
                     .setArtist("Nekonečný Šum")
-                    .setDisplayTitle(name)
                     .setExtras(Bundle().apply {
                         putString("station_id", id)
                         putString("stream_quality", quality.name)
