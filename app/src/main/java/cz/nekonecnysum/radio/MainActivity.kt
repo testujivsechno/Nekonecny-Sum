@@ -92,6 +92,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             return
         }
         selectedStation = station
+        currentTrackTitle = "Živý přenos"
         usedFallback = quality == StreamQuality.SQ
         playerStatus = if (quality == StreamQuality.HQ) "Spouštím vysílání · HQ" else "Spouštím vysílání · SQ"
         player.setMediaItem(station.toMediaItem(quality))
