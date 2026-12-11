@@ -161,6 +161,7 @@ private fun RadioApp(controller: MediaController?) {
                 }
             }
         ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
             when (selectedTab) {
                 0 -> HomeScreen(
                     selectedStation, playerStatus, isPlaying, ::togglePlayback,
@@ -169,7 +170,7 @@ private fun RadioApp(controller: MediaController?) {
                     onInfo = ::showInfo
                 )
                 1 -> RadioScreen(
-                    selectedStation, isPlaying, playerStatus,
+                    selectedStation, isPlaying, playerStatus, highQualityPreferred,
                     onSelect = { startStation(it) },
                     onQuality = { highQualityPreferred = it; startStation(selectedStation, if (it) StreamQuality.HQ else StreamQuality.SQ) }
                 )
@@ -181,6 +182,7 @@ private fun RadioApp(controller: MediaController?) {
                     onQuality = { highQualityPreferred = it },
                     onInfo = ::showInfo
                 )
+            }
             }
         }
     }
@@ -277,7 +279,7 @@ private fun HomeScreen(
 
 @Composable
 private fun RadioScreen(
-    selected: RadioStation, playing: Boolean, status: String,
+    selected: RadioStation, playing: Boolean, status: String, highQualityPreferred: Boolean,
     onSelect: (RadioStation) -> Unit, onQuality: (Boolean) -> Unit
 ) {
     ScreenColumn {
@@ -310,8 +312,7 @@ private fun RadioScreen(
             Spacer(Modifier.width(8.dp))
             Text("Preferovat vysokou kvalitu", modifier = Modifier.weight(1f), fontSize = 13.sp)
             // Default HQ/SQ selection is controlled by the parent preference.
-            var hq by remember { mutableStateOf(true) }
-            Switch(checked = hq, onCheckedChange = { hq = it; onQuality(it) })
+            Switch(checked = highQualityPreferred, onCheckedChange = onQuality)
         }
         Text("Při potížích s HQ se aplikace pokusí přepnout na SQ.", color = SoftWhite.copy(alpha = .55f), fontSize = 12.sp)
     }
