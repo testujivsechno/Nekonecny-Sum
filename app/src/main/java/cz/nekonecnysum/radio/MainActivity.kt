@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +75,16 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
+    val appContext = LocalContext.current
+    val trackHistory = remember {
+        mutableStateListOf<String>().apply {
+            val saved = appContext.getSharedPreferences("radio_history", android.content.Context.MODE_PRIVATE).getString("tracks", "[]")
+            runCatching {
+                val array = org.json.JSONArray(saved)
+                for (i in 0 until array.length()) add(array.getString(i))
+            }
+        }
+    }
     var playerStatus by remember { mutableStateOf("Připraveno k přehrávání") }
     var usedFallback by remember { mutableStateOf(false) }
     var dialogTitle by remember { mutableStateOf<String?>(null) }
@@ -118,6 +129,13 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
                 val title = mediaMetadata.title?.toString()?.trim().orEmpty()
                 currentTrackTitle = title.ifBlank { "Živý přenos" }
+                if (title.isNotBlank() && title != "Živý přenos" && title !in trackHistory) {
+                    trackHistory.add(0, title)
+                    while (trackHistory.size > 30) trackHistory.removeAt(trackHistory.lastIndex)
+                    val array = org.json.JSONArray().apply { trackHistory.forEach { put(it) } }
+                    appContext.getSharedPreferences("radio_history", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("tracks", array.toString()).apply()
+                }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -208,7 +226,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                     onOpenRadios = { selectedTab = 1 },
                     onOpenProgram = { selectedTab = 2 },
                     onSelectStation = { startStation(it) },
-                    onInfo = ::showInfo
+                    onInfo = ::showInfo,
+                    trackHistory = trackHistory
                 )
                 1 -> RadioScreen(
                     selectedStation, isPlaying, playerStatus, highQualityPreferred,
@@ -257,7 +276,8 @@ private fun HomeScreen(
     station: RadioStation, trackTitle: String, status: String, playing: Boolean, onToggle: () -> Unit,
     onOpenRadios: () -> Unit, onOpenProgram: () -> Unit,
     onSelectStation: (RadioStation) -> Unit,
-    onInfo: (String, String) -> Unit
+    onInfo: (String, String) -> Unit,
+    trackHistory: List<String>
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -328,7 +348,10 @@ private fun HomeScreen(
                 ActionTile(Icons.Default.CalendarMonth, "Program vysílání", "Přehled pořadů a vysílacích časů", onOpenProgram)
                 ActionTile(Icons.Default.HowToVote, "Anketa posluchačů", "Hlasování zatím není připojeno", { onInfo("Anketa", "Anketa zatím nemá připojený datový zdroj. Tuto funkci doplníme, až bude k dispozici hlasovací systém.") })
                 ActionTile(Icons.Default.EmojiEvents, "Hitparáda", "Žebříček oblíbených skladeb", { onInfo("Hitparáda", "Hitparáda zatím nemá připojený zdroj výsledků. Nechceme zobrazovat vymyšlené pořadí skladeb.") })
-                ActionTile(Icons.Default.History, "Co právě hrálo?", "Hudební historie", { onInfo("Hudební historie", "Historie skladeb se zobrazí po napojení datového zdroje rádia.") })
+                ActionTile(Icons.Default.History, "Co právě hrálo?", "Historie naposledy rozpoznaných skladeb", {
+                    val historyText = if (trackHistory.isEmpty()) "Zatím nebyly zachyceny žádné názvy skladeb. Historie se začne plnit, jakmile rádio pošle hudební metadata." else trackHistory.joinToString("\\n") { "• $it" }
+                    showInfo("Historie skladeb", historyText)
+                })
             }
         }
     }
