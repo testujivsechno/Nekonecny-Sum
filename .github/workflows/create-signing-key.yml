@@ -1,0 +1,43 @@
+name: Create Android signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-key:
+    name: Generate one-time signing keystore
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check password secret
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the ANDROID_KEYSTORE_PASSWORD Actions secret before running this workflow."
+            exit 1
+          fi
+
+      - name: Generate keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          keytool -genkeypair -v \
+            -keystore nekonecny-sum-release.jks \
+            -storetype JKS \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" \
+            -alias nekonecny-sum \
+            -keyalg RSA -keysize 3072 -validity 10000 \
+            -dname "CN=Nekonecny Sum, OU=Android, O=Nekonecny Sum, L=Prague, C=CZ"
+          base64 -w 0 nekonecny-sum-release.jks > ANDROID_KEYSTORE_BASE64.txt
+
+      - name: Upload temporary keystore secret material
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-keystore-secret-material
+          path: ANDROID_KEYSTORE_BASE64.txt
+          if-no-files-found: error
+          retention-days: 1
