@@ -116,7 +116,13 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) playerStatus = if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
-                else if (controller?.playbackState == Player.STATE_READY) playerStatus = "Přehrávání pozastaveno"
+                else if (controller?.playbackState == Player.STATE_READY && controller?.currentMediaItem != null) playerStatus = "Přehrávání pozastaveno"
+            }
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val stationId = mediaItem?.mediaMetadata?.extras?.getString("station_id")
+                stationId?.let { RadioCatalog.find(it) }?.let { selectedStation = it }
+                usedFallback = mediaItem?.mediaMetadata?.extras?.getString("stream_quality") == StreamQuality.SQ.name
+                if (controller != null) syncFromPlayer(controller!!)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_BUFFERING) playerStatus = "Načítám vysílání…"
@@ -132,7 +138,25 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                 }
             }
         }
-        controller?.addListener(listener)
+        fun syncFromPlayer(player: MediaController) {
+            val item = player.currentMediaItem
+            val stationId = item?.mediaMetadata?.extras?.getString("station_id")
+            val currentStation = stationId?.let { RadioCatalog.find(it) }
+            if (currentStation != null) selectedStation = currentStation
+            val quality = item?.mediaMetadata?.extras?.getString("stream_quality")
+            usedFallback = quality == StreamQuality.SQ.name
+            isPlaying = player.isPlaying
+            playerStatus = when {
+                player.playbackState == Player.STATE_BUFFERING -> "Načítám vysílání…"
+                player.playbackState == Player.STATE_READY && player.isPlaying -> if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
+                player.playbackState == Player.STATE_READY && item != null -> "Přehrávání pozastaveno"
+                else -> "Připraveno k přehrávání"
+            }
+        }
+        controller?.let { player ->
+            syncFromPlayer(player)
+            player.addListener(listener)
+        }
         onDispose { controller?.removeListener(listener) }
     }
 
