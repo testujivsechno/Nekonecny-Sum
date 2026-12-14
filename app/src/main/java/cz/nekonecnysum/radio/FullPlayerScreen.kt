@@ -24,6 +24,7 @@ import coil.compose.AsyncImage
 internal fun FullPlayerScreen(
     station: RadioStation,
     trackTitle: String,
+    artist: String,
     coverUrl: String?,
     status: String,
     playing: Boolean,
@@ -86,7 +87,16 @@ internal fun FullPlayerScreen(
             maxLines = 2
         )
         Spacer(Modifier.height(8.dp))
-        Text(station.name, color = Color(0xFFF9D831), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            artist.ifBlank { station.name },
+            color = Color(0xFFF9D831),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(station.name, color = Color.White.copy(alpha = .7f), fontSize = 13.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(5.dp))
         Text(status, color = Color(0xFFE4E4E7).copy(alpha = .58f), fontSize = 12.sp)
         Spacer(Modifier.weight(0.65f))
