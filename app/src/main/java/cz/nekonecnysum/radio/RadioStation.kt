@@ -3,6 +3,7 @@ package cz.nekonecnysum.radio
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import android.os.Bundle
+import android.net.Uri
 
 enum class StreamQuality { HQ, SQ }
 
@@ -19,7 +20,9 @@ data class RadioStation(
             .setUri(url)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setArtist("Nekonečný Šum")
+                    .setTitle(name)
+                    .setArtist(name)
+                    .setArtworkUri(Uri.parse("android.resource://cz.nekonecnysum.radio/drawable/" + when (id) { "dance" -> "logo_dance"; "pop" -> "logo_pop"; "czech" -> "logo_cz"; else -> "logo_radio" }))
                     .setExtras(Bundle().apply {
                         putString("station_id", id)
                         putString("stream_quality", quality.name)
