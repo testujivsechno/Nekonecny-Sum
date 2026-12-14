@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -20,6 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +82,13 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var selectedTab by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
+    var currentCoverUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentTrackTitle) {
+        currentCoverUrl = null
+        if (currentTrackTitle.isNotBlank() && currentTrackTitle != "Živý přenos") {
+            currentCoverUrl = findTrackArtwork(currentTrackTitle)
+        }
+    }
     val appContext = LocalContext.current
     val trackHistory = remember {
         mutableStateListOf<String>().apply {
@@ -198,7 +212,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             containerColor = Ink,
             bottomBar = {
                 Column {
-                    MiniPlayer(selectedStation.name, currentTrackTitle, playerStatus, isPlaying, ::togglePlayback)
+                    MiniPlayer(selectedStation.name, currentTrackTitle, currentCoverUrl, playerStatus, isPlaying, ::togglePlayback)
                     NavigationBar(containerColor = Panel, contentColor = SoftWhite) {
                         val tabs = listOf(
                             Icons.Default.Home to "Domů",
@@ -226,7 +240,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             Box(Modifier.fillMaxSize().padding(padding)) {
             when (selectedTab) {
                 0 -> HomeScreen(
-                    selectedStation, currentTrackTitle, playerStatus, isPlaying, ::togglePlayback,
+                    selectedStation, currentTrackTitle, currentCoverUrl, playerStatus, isPlaying, ::togglePlayback,
                     onOpenRadios = { selectedTab = 1 },
                     onOpenProgram = { selectedTab = 2 },
                     onSelectStation = { startStation(it) },
@@ -277,7 +291,7 @@ private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun HomeScreen(
-    station: RadioStation, trackTitle: String, status: String, playing: Boolean, onToggle: () -> Unit,
+    station: RadioStation, trackTitle: String, coverUrl: String?, status: String, playing: Boolean, onToggle: () -> Unit,
     onOpenRadios: () -> Unit, onOpenProgram: () -> Unit,
     onSelectStation: (RadioStation) -> Unit,
     onInfo: (String, String) -> Unit,
@@ -315,7 +329,11 @@ private fun HomeScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(70.dp).background(Yellow, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(44.dp))
+                        if (coverUrl != null) {
+                            AsyncImage(model = coverUrl, contentDescription = "Obal právě přehrávané skladby", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Ink, modifier = Modifier.size(44.dp))
+                        }
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -479,12 +497,15 @@ private fun SectionTitle(title: String, action: String) {
 }
 
 @Composable
-private fun MiniPlayer(stationName: String, trackTitle: String, status: String, playing: Boolean, onToggle: () -> Unit) {
+private fun MiniPlayer(stationName: String, trackTitle: String, coverUrl: String?, status: String, playing: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Yellow, modifier = Modifier.size(26.dp))
+        Box(Modifier.size(42.dp).background(Panel, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+            if (coverUrl != null) AsyncImage(model = coverUrl, contentDescription = "Obal právě přehrávané skladby", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Yellow, modifier = Modifier.size(26.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(trackTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -493,5 +514,32 @@ private fun MiniPlayer(stationName: String, trackTitle: String, status: String, 
         IconButton(onClick = onToggle) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Ovládání přehrávače", tint = Yellow)
         }
+    }
+}
+
+
+private suspend fun findTrackArtwork(trackTitle: String): String? = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
+    try {
+        val query = Uri.encode(trackTitle)
+        connection = (URL("https://itunes.apple.com/search?term=$query&entity=song&limit=5").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 5000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+        }
+        if (connection.responseCode !in 200..299) return@withContext null
+        val response = connection.inputStream.bufferedReader().use { it.readText() }
+        val results = org.json.JSONObject(response).optJSONArray("results") ?: return@withContext null
+        for (index in 0 until results.length()) {
+            val result = results.optJSONObject(index) ?: continue
+            val artwork = result.optString("artworkUrl100")
+            if (artwork.startsWith("https://")) return@withContext artwork.replace("100x100bb", "600x600bb")
+        }
+        null
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection?.disconnect()
     }
 }
