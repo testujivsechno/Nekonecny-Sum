@@ -366,10 +366,9 @@ private fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RadioCatalog.stations.forEach { quickStation ->
-                    ActionTile(
-                        icon = Icons.Default.Radio,
-                        title = quickStation.name,
-                        subtitle = if (quickStation.id == station.id) "Vybraná stanice · klepnutím spustíš" else quickStation.description,
+                    StationActionTile(
+                        station = quickStation,
+                        selected = quickStation.id == station.id,
                         onClick = { onSelectStation(quickStation) }
                     )
                 }
@@ -406,7 +405,7 @@ private fun RadioScreen(
                         .clickable { onSelect(station) }.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Radio, contentDescription = null, tint = Yellow, modifier = Modifier.size(28.dp))
+                    StationLogo(station = station, size = 54.dp)
                     Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
                         Text(station.name, fontWeight = FontWeight.Bold)
@@ -511,6 +510,64 @@ private fun MoreScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun StationActionTile(station: RadioStation, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) Yellow.copy(alpha = .12f) else Panel, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StationLogo(station = station, size = 54.dp)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(station.name, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (selected) "Vybraná stanice · klepnutím spustíš" else station.description,
+                color = SoftWhite.copy(alpha = .6f),
+                fontSize = 12.sp
+            )
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = "Spustit stanici", tint = Yellow)
+    }
+}
+
+@Composable
+private fun StationLogo(station: RadioStation, size: androidx.compose.ui.unit.Dp) {
+    val background = when (station.id) {
+        "main" -> Color(0xFFF9D831)
+        "dance" -> Color(0xFF8B5CF6)
+        "pop" -> Color(0xFFEC4899)
+        "czech" -> Color(0xFF2563EB)
+        else -> Yellow
+    }
+    val foreground = if (station.id == "main") Ink else Color.White
+    val label = when (station.id) {
+        "main" -> "NŠ"
+        "dance" -> "DH"
+        "pop" -> "POP"
+        "czech" -> "ČH"
+        else -> "R"
+    }
+    val icon = when (station.id) {
+        "main" -> Icons.Default.GraphicEq
+        "dance" -> Icons.Default.Bolt
+        "pop" -> Icons.Default.Favorite
+        "czech" -> Icons.Default.MusicNote
+        else -> Icons.Default.Radio
+    }
+    Box(
+        Modifier.size(size).background(background, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(size * 0.42f))
+            Text(label, color = foreground, fontSize = if (station.id == "pop") 8.sp else 9.sp, fontWeight = FontWeight.Black)
+        }
     }
 }
 
