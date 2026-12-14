@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.media3.common.Metadata
+import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -86,10 +88,10 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
     var currentArtist by remember { mutableStateOf("") }
     var currentCoverUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentTrackTitle) {
+    LaunchedEffect(currentTrackTitle, currentArtist) {
         currentCoverUrl = null
         if (currentTrackTitle.isNotBlank() && currentTrackTitle != "Živý přenos") {
-            currentCoverUrl = findTrackArtwork(currentTrackTitle)
+            currentCoverUrl = findTrackArtwork(listOf(currentArtist, currentTrackTitle).filter { it.isNotBlank() }.joinToString(" "))
         }
     }
     val appContext = LocalContext.current
@@ -132,7 +134,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
         currentTrackTitle = "Živý přenos"
         usedFallback = quality == StreamQuality.SQ
         playerStatus = if (quality == StreamQuality.HQ) "Spouštím vysílání · HQ" else "Spouštím vysílání · SQ"
-        player.setMediaItem(station.toMediaItem(quality))
+        val stationIndex = RadioCatalog.stations.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
+        player.setMediaItems(RadioCatalog.stations.map { it.toMediaItem(quality) }, stationIndex, androidx.media3.common.C.TIME_UNSET)
         player.prepare()
         player.play()
     }
@@ -154,14 +157,44 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
         val listener = object : Player.Listener {
             override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
                 val title = mediaMetadata.title?.toString()?.trim().orEmpty()
-                currentTrackTitle = title.ifBlank { "Živý přenos" }
-                currentArtist = mediaMetadata.artist?.toString().orEmpty()
-                if (title.isNotBlank() && title != "Živý přenos" && title !in trackHistory) {
-                    trackHistory.add(0, title)
-                    while (trackHistory.size > 30) trackHistory.removeAt(trackHistory.lastIndex)
-                    val array = org.json.JSONArray().apply { trackHistory.forEach { put(it) } }
-                    appContext.getSharedPreferences("radio_history", android.content.Context.MODE_PRIVATE)
-                        .edit().putString("tracks", array.toString()).apply()
+                if (title.isNotBlank() && title != selectedStation.name) currentTrackTitle = title
+                val artist = mediaMetadata.artist?.toString()?.trim().orEmpty()
+                if (artist.isNotBlank() && artist != selectedStation.name) currentArtist = artist
+            }
+
+            override fun onMetadata(metadata: Metadata) {
+                for (index in 0 until metadata.length()) {
+                    val icyInfo = metadata[index] as? IcyInfo ?: continue
+                    val rawTitle = icyInfo.title?.trim().orEmpty()
+                    if (rawTitle.isBlank()) continue
+
+                    val parts = rawTitle.split(Regex("\\s+-\\s+"), limit = 2)
+                    val artist = if (parts.size == 2) parts[0].trim() else ""
+                    val title = if (parts.size == 2) parts[1].trim() else rawTitle
+                    currentArtist = artist
+                    currentTrackTitle = title
+
+                    val historyEntry = if (artist.isNotBlank()) "$artist – $title" else title
+                    if (historyEntry !in trackHistory) {
+                        trackHistory.add(0, historyEntry)
+                        while (trackHistory.size > 30) trackHistory.removeAt(trackHistory.lastIndex)
+                        val array = org.json.JSONArray().apply { trackHistory.forEach { put(it) } }
+                        appContext.getSharedPreferences("radio_history", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("tracks", array.toString()).apply()
+                    }
+
+                    val player = controller ?: continue
+                    val currentItem = player.currentMediaItem ?: continue
+                    val stationName = selectedStation.name
+                    val updatedMetadata = currentItem.mediaMetadata.buildUpon()
+                        .setTitle(title)
+                        .setArtist(artist.ifBlank { stationName })
+                        .setAlbumTitle(stationName)
+                        .build()
+                    player.replaceMediaItem(
+                        player.currentMediaItemIndex,
+                        currentItem.buildUpon().setMediaMetadata(updatedMetadata).build()
+                    )
                 }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -175,8 +208,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                 usedFallback = mediaItem?.mediaMetadata?.extras?.getString("stream_quality") == StreamQuality.SQ.name
                 controller?.let { player ->
                     val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
-                    currentTrackTitle = metadataTitle.ifBlank { "Živý přenos" }
-            currentArtist = player.mediaMetadata.artist?.toString().orEmpty()
+                    currentTrackTitle = if (metadataTitle.isBlank() || metadataTitle == selectedStation.name) "Živý přenos" else metadataTitle
                     currentArtist = player.mediaMetadata.artist?.toString().orEmpty()
                     isPlaying = player.isPlaying
                 }
@@ -204,7 +236,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             usedFallback = quality == StreamQuality.SQ.name
             isPlaying = player.isPlaying
             val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
-            currentTrackTitle = metadataTitle.ifBlank { "Živý přenos" }
+            currentTrackTitle = if (metadataTitle.isBlank() || metadataTitle == selectedStation.name) "Živý přenos" else metadataTitle
+            currentArtist = player.mediaMetadata.artist?.toString().orEmpty().takeUnless { it == selectedStation.name }.orEmpty()
             playerStatus = when {
                 player.playbackState == Player.STATE_BUFFERING -> "Načítám vysílání…"
                 player.playbackState == Player.STATE_READY && player.isPlaying -> if (usedFallback) "Vysílání · SQ" else "Vysílání · HQ"
@@ -255,7 +288,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             Box(Modifier.fillMaxSize().padding(padding)) {
             if (showFullPlayer) {
                 FullPlayerScreen(
-                    station = selectedStation, trackTitle = currentTrackTitle, coverUrl = currentCoverUrl,
+                    station = selectedStation, trackTitle = currentTrackTitle, artist = currentArtist, coverUrl = currentCoverUrl,
                     status = playerStatus, playing = isPlaying,
                     onClose = { showFullPlayer = false }, onToggle = ::togglePlayback,
                     onPreviousStation = { val i = RadioCatalog.stations.indexOfFirst { it.id == selectedStation.id }; startStation(RadioCatalog.stations[(i - 1 + RadioCatalog.stations.size) % RadioCatalog.stations.size]) },
