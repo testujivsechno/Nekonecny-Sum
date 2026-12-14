@@ -88,10 +88,39 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
     var currentArtist by remember { mutableStateOf("") }
     var currentCoverUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentTrackTitle, currentArtist) {
+    LaunchedEffect(currentTrackTitle, currentArtist, controller, selectedStation.id) {
         currentCoverUrl = null
         if (currentTrackTitle.isNotBlank() && currentTrackTitle != "Živý přenos") {
-            currentCoverUrl = findTrackArtwork(listOf(currentArtist, currentTrackTitle).filter { it.isNotBlank() }.joinToString(" "))
+            val artworkUrl = findTrackArtwork(
+                listOf(currentArtist, currentTrackTitle).filter { it.isNotBlank() }.joinToString(" ")
+            )
+            currentCoverUrl = artworkUrl
+            if (artworkUrl != null) {
+                val artworkData = downloadTrackArtwork(artworkUrl)
+                val player = controller
+                val item = player?.currentMediaItem
+                val itemStationId = item?.mediaMetadata?.extras?.getString("station_id")
+                if (artworkData != null && item != null &&
+                    itemStationId == selectedStation.id &&
+                    player.mediaMetadata.title?.toString()?.trim() == currentTrackTitle
+                ) {
+                    val stationName = selectedStation.name
+                    val updatedMetadata = item.mediaMetadata.buildUpon()
+                        .setTitle(currentTrackTitle)
+                        .setArtist(currentArtist.ifBlank { stationName })
+                        .setAlbumTitle(stationName)
+                        .setArtworkUri(Uri.parse(artworkUrl))
+                        .setArtworkData(
+                            artworkData,
+                            androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER
+                        )
+                        .build()
+                    player.replaceMediaItem(
+                        player.currentMediaItemIndex,
+                        item.buildUpon().setMediaMetadata(updatedMetadata).build()
+                    )
+                }
+            }
         }
     }
     val appContext = LocalContext.current
@@ -134,8 +163,9 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
         currentTrackTitle = "Živý přenos"
         usedFallback = quality == StreamQuality.SQ
         playerStatus = if (quality == StreamQuality.HQ) "Spouštím vysílání · HQ" else "Spouštím vysílání · SQ"
-        val stationIndex = RadioCatalog.stations.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
-        player.setMediaItems(RadioCatalog.stations.map { it.toMediaItem(quality) }, stationIndex, androidx.media3.common.C.TIME_UNSET)
+        // A radio stream is continuous; never queue the other stations as playlist items.
+        // Station switching is handled explicitly by the app's previous/next controls.
+        player.setMediaItem(station.toMediaItem(quality))
         player.prepare()
         player.play()
     }
@@ -191,10 +221,15 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                         .setArtist(artist.ifBlank { stationName })
                         .setAlbumTitle(stationName)
                         .build()
-                    player.replaceMediaItem(
-                        player.currentMediaItemIndex,
-                        currentItem.buildUpon().setMediaMetadata(updatedMetadata).build()
-                    )
+                    if (currentItem.mediaMetadata.title?.toString() != title ||
+                        currentItem.mediaMetadata.artist?.toString() != artist.ifBlank { stationName } ||
+                        currentItem.mediaMetadata.albumTitle?.toString() != stationName
+                    ) {
+                        player.replaceMediaItem(
+                            player.currentMediaItemIndex,
+                            currentItem.buildUpon().setMediaMetadata(updatedMetadata).build()
+                        )
+                    }
                 }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -651,6 +686,23 @@ private fun MiniPlayer(stationName: String, trackTitle: String, coverUrl: String
     }
 }
 
+
+private suspend fun downloadTrackArtwork(artworkUrl: String): ByteArray? = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
+    try {
+        connection = (URL(artworkUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 5000
+            requestMethod = "GET"
+        }
+        if (connection.responseCode !in 200..299) return@withContext null
+        connection.inputStream.use { it.readBytes() }
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection?.disconnect()
+    }
+}
 
 private suspend fun findTrackArtwork(trackTitle: String): String? = withContext(Dispatchers.IO) {
     var connection: HttpURLConnection? = null
