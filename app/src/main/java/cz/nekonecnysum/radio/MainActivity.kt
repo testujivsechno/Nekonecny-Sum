@@ -538,36 +538,23 @@ private fun StationActionTile(station: RadioStation, selected: Boolean, onClick:
 
 @Composable
 private fun StationLogo(station: RadioStation, size: androidx.compose.ui.unit.Dp) {
-    val background = when (station.id) {
-        "main" -> Color(0xFFF9D831)
-        "dance" -> Color(0xFF8B5CF6)
-        "pop" -> Color(0xFFEC4899)
-        "czech" -> Color(0xFF2563EB)
-        else -> Yellow
-    }
-    val foreground = if (station.id == "main") Ink else Color.White
-    val label = when (station.id) {
-        "main" -> "NŠ"
-        "dance" -> "DH"
-        "pop" -> "POP"
-        "czech" -> "ČH"
-        else -> "R"
-    }
-    val icon = when (station.id) {
-        "main" -> Icons.Default.GraphicEq
-        "dance" -> Icons.Default.Bolt
-        "pop" -> Icons.Default.Favorite
-        "czech" -> Icons.Default.MusicNote
-        else -> Icons.Default.Radio
+    val logoUrl = when (station.id) {
+        "main" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-radio.png"
+        "dance" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-dance.png"
+        "pop" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-pop.png"
+        "czech" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-cz.png"
+        else -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-ns.png"
     }
     Box(
-        Modifier.size(size).background(background, RoundedCornerShape(14.dp)),
+        Modifier.size(size).background(Color.Black, RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(size * 0.42f))
-            Text(label, color = foreground, fontSize = if (station.id == "pop") 8.sp else 9.sp, fontWeight = FontWeight.Black)
-        }
+        AsyncImage(
+            model = logoUrl,
+            contentDescription = "Logo stanice ${station.name}",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
     }
 }
 
