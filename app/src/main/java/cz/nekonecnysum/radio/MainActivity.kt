@@ -210,6 +210,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                     val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
                     currentTrackTitle = if (metadataTitle.isBlank() || metadataTitle == selectedStation.name) "Živý přenos" else metadataTitle
                     currentArtist = player.mediaMetadata.artist?.toString().orEmpty()
+                        .takeUnless { it == selectedStation.name }.orEmpty()
                     isPlaying = player.isPlaying
                 }
             }
