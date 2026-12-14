@@ -81,8 +81,10 @@ class MainActivity : ComponentActivity() {
 private fun RadioApp(controller: MediaController?, onNotificationSettings: () -> Unit) {
     var selectedStation by remember { mutableStateOf(RadioCatalog.stations.first()) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showFullPlayer by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTrackTitle by remember { mutableStateOf("Živý přenos") }
+    var currentArtist by remember { mutableStateOf("") }
     var currentCoverUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentTrackTitle) {
         currentCoverUrl = null
@@ -153,6 +155,7 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
                 val title = mediaMetadata.title?.toString()?.trim().orEmpty()
                 currentTrackTitle = title.ifBlank { "Živý přenos" }
+                currentArtist = mediaMetadata.artist?.toString().orEmpty()
                 if (title.isNotBlank() && title != "Živý přenos" && title !in trackHistory) {
                     trackHistory.add(0, title)
                     while (trackHistory.size > 30) trackHistory.removeAt(trackHistory.lastIndex)
@@ -173,6 +176,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                 controller?.let { player ->
                     val metadataTitle = player.mediaMetadata.title?.toString()?.trim().orEmpty()
                     currentTrackTitle = metadataTitle.ifBlank { "Živý přenos" }
+            currentArtist = player.mediaMetadata.artist?.toString().orEmpty()
+                    currentArtist = player.mediaMetadata.artist?.toString().orEmpty()
                     isPlaying = player.isPlaying
                 }
             }
@@ -221,8 +226,8 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
         Scaffold(
             containerColor = Ink,
             bottomBar = {
-                Column {
-                    MiniPlayer(selectedStation.name, currentTrackTitle, currentCoverUrl, playerStatus, isPlaying, ::togglePlayback)
+                if (!showFullPlayer) Column {
+                    MiniPlayer(selectedStation.name, currentTrackTitle, currentCoverUrl, playerStatus, isPlaying, ::togglePlayback, onOpen = { showFullPlayer = true })
                     NavigationBar(containerColor = Panel, contentColor = SoftWhite) {
                         val tabs = listOf(
                             Icons.Default.Home to "Domů",
@@ -248,7 +253,15 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
             }
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-            when (selectedTab) {
+            if (showFullPlayer) {
+                FullPlayerScreen(
+                    station = selectedStation, trackTitle = currentTrackTitle, coverUrl = currentCoverUrl,
+                    status = playerStatus, playing = isPlaying,
+                    onClose = { showFullPlayer = false }, onToggle = ::togglePlayback,
+                    onPreviousStation = { val i = RadioCatalog.stations.indexOfFirst { it.id == selectedStation.id }; startStation(RadioCatalog.stations[(i - 1 + RadioCatalog.stations.size) % RadioCatalog.stations.size]) },
+                    onNextStation = { val i = RadioCatalog.stations.indexOfFirst { it.id == selectedStation.id }; startStation(RadioCatalog.stations[(i + 1) % RadioCatalog.stations.size]) }
+                )
+            } else when (selectedTab) {
                 0 -> HomeScreen(
                     selectedStation, currentTrackTitle, currentCoverUrl, playerStatus, isPlaying, ::togglePlayback,
                     onOpenRadios = { selectedTab = 1 },
@@ -584,9 +597,9 @@ private fun SectionTitle(title: String, action: String) {
 }
 
 @Composable
-private fun MiniPlayer(stationName: String, trackTitle: String, coverUrl: String?, status: String, playing: Boolean, onToggle: () -> Unit) {
+private fun MiniPlayer(stationName: String, trackTitle: String, coverUrl: String?, status: String, playing: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF20202B)).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF20202B)).clickable(onClick = onOpen).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(42.dp).background(Panel, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
