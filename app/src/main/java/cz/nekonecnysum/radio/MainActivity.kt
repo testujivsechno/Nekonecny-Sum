@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +105,15 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogMessage by remember { mutableStateOf("") }
     var highQualityPreferred by remember { mutableStateOf(true) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(sleepTimerMinutes, controller) {
+        if (sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes * 60_000L)
+            controller?.pause()
+            sleepTimerMinutes = 0
+        }
+    }
 
     fun showInfo(title: String, message: String) {
         dialogTitle = title
@@ -262,7 +272,9 @@ private fun RadioApp(controller: MediaController?, onNotificationSettings: () ->
                             startStation(selectedStation, if (it) StreamQuality.HQ else StreamQuality.SQ)
                         }
                     },
-                    onInfo = ::showInfo
+                    onInfo = ::showInfo,
+                    sleepTimerMinutes = sleepTimerMinutes,
+                    onSleepTimer = { sleepTimerMinutes = it }
                 )
             }
             }
@@ -438,8 +450,11 @@ private fun ProgramScreen() {
 private fun MoreScreen(
     highQualityPreferred: Boolean,
     onNotificationSettings: () -> Unit, onQuality: (Boolean) -> Unit,
-    onInfo: (String, String) -> Unit
+    onInfo: (String, String) -> Unit,
+    sleepTimerMinutes: Int,
+    onSleepTimer: (Int) -> Unit
 ) {
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     ScreenColumn {
         Text("Více", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
         Text("Informace a nastavení aplikace.", color = SoftWhite.copy(alpha = .65f))
@@ -463,11 +478,39 @@ private fun MoreScreen(
                 Icon(Icons.Default.ChevronRight, contentDescription = "Otevřít nastavení oznámení", tint = Yellow)
             }
         }
+        ActionTile(Icons.Default.Timer, "Časovač vypnutí", if (sleepTimerMinutes > 0) "Rádio se vypne za $sleepTimerMinutes min" else "Automaticky pozastavit rádio", { showSleepTimerDialog = true })
         Text("O APLIKACI", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        ActionTile(Icons.Default.Info, "O Nekonečném Šumu", "Verze aplikace 0.2.0", { onInfo("Nekonečný Šum", "Nekonečný Šum – rádio, které nekončí.\n\nVerze aplikace 0.2.0\n\nČtyři online hudební stanice na jednom místě.") })
+        ActionTile(Icons.Default.Info, "O Nekonečném Šumu", "Verze aplikace 0.2.1", { onInfo("Nekonečný Šum", "Nekonečný Šum – rádio, které nekončí.\n\nVerze aplikace 0.2.1\n\nČtyři online hudební stanice na jednom místě.") })
         ActionTile(Icons.Default.Headphones, "Jak nás naladit", "Poslech přes internet", { onInfo("Jak nás naladit", "Vyber stanici v sekci Rádia a stiskni tlačítko Přehrát. Pro poslech je potřeba internetové připojení.") })
         ActionTile(Icons.Default.Mail, "Kontakty", "Kontakt na provozovatele", { onInfo("Kontakty", "Kontaktní údaje zatím nejsou v aplikaci nastavené. Doplníme oficiální e-mail a web rádia.") })
         ActionTile(Icons.Default.Policy, "Soukromí", "Informace o datech", { onInfo("Soukromí", "Aplikace potřebuje internetové připojení pro streamování rádií. Podrobné zásady ochrany osobních údajů doplníme před zveřejněním aplikace.") })
+    }
+    if (showSleepTimerDialog) {
+        AlertDialog(
+            onDismissRequest = { showSleepTimerDialog = false },
+            containerColor = Panel,
+            title = { Text("Časovač vypnutí", color = Yellow, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Za jak dlouho se má rádio automaticky pozastavit?", color = SoftWhite)
+                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                        TextButton(onClick = { onSleepTimer(minutes); showSleepTimerDialog = false }) {
+                            Text("$minutes minut", color = Yellow)
+                        }
+                    }
+                    if (sleepTimerMinutes > 0) {
+                        TextButton(onClick = { onSleepTimer(0); showSleepTimerDialog = false }) {
+                            Text("Zrušit časovač", color = SoftWhite)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSleepTimerDialog = false }) {
+                    Text("Zavřít", color = Yellow)
+                }
+            }
+        )
     }
 }
 
