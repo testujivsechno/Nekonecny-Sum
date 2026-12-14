@@ -538,19 +538,19 @@ private fun StationActionTile(station: RadioStation, selected: Boolean, onClick:
 
 @Composable
 private fun StationLogo(station: RadioStation, size: androidx.compose.ui.unit.Dp) {
-    val logoUrl = when (station.id) {
-        "main" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-radio.png"
-        "dance" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-dance.png"
-        "pop" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-pop.png"
-        "czech" -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-cz.png"
-        else -> "https://hosting.pilsfree.net/quintrix/upload/radio-ns/logo-ns.png"
+    val logo = when (station.id) {
+        "main" -> R.drawable.logo_radio
+        "dance" -> R.drawable.logo_dance
+        "pop" -> R.drawable.logo_pop
+        "czech" -> R.drawable.logo_cz
+        else -> R.drawable.logo_radio
     }
     Box(
         Modifier.size(size).background(Color.Black, RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
-        AsyncImage(
-            model = logoUrl,
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(logo),
             contentDescription = "Logo stanice ${station.name}",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit
