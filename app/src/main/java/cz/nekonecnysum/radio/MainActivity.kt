@@ -550,7 +550,7 @@ private fun StationActionTile(station: RadioStation, selected: Boolean, onClick:
 }
 
 @Composable
-private fun StationLogo(station: RadioStation, size: androidx.compose.ui.unit.Dp) {
+internal fun StationLogo(station: RadioStation, size: androidx.compose.ui.unit.Dp) {
     val logo = when (station.id) {
         "main" -> R.drawable.logo_radio
         "dance" -> R.drawable.logo_dance
